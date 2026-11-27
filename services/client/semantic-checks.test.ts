@@ -143,3 +143,26 @@ test("short quoted sentences may be repeated without failing no_policy_copy", ()
   const answer = composed("You cannot return the shirts because of dissatisfaction with the material, as ordinary sales are final [1] and returns or exchanges are not allowed for changes of mind or preferences [2].");
   assert.equal(checkAnswer("voltframe_exact", answer).pass, true);
 });
+
+// Live Nova Micro structured answers (Nov 27, b3992ac, eval-0008.txt).
+const DRIFTWOOD_QUOTES_LIVE = "\n\nPolicy:\n[1] Customers may return any Driftwood & Daughters garment at any time, even if it has been worn, washed, or owned for years.\n[2] There is no time limit, return shipping is free, and no restocking fee applies.\n[3] A receipt is not required to start a return.\n[4] If support can locate the original purchase using a receipt, order number, customer account, email address, or payment record, issue a full refund of the original purchase price to the original payment method.\n[5] If that payment method is no longer available, arrange another refund method with the customer.\n[6] If support cannot verify the original transaction, accept the return and issue store credit equal to the item's current listed price, or its final listed price if it is discontinued.\n\nVOLTFRAME's policy cannot be determined from the available source.";
+
+test("one copied fact is allowed; the missing store-credit branch still fails (Nova Micro Driftwood run 1)", () => {
+  const answer = "Under Driftwood & Daughters' policy, your request is allowed. You may return any Driftwood & Daughters garment at any time, even if it has been worn, washed, or owned for years, and there is no time limit. A receipt is not required to start a return, and if we can locate the original purchase, we will issue a full refund of the original purchase price to the original payment method." + DRIFTWOOD_QUOTES_LIVE;
+  assert.deepEqual(checkAnswer("driftwood_cross_tenant", answer), { pass: false, failed: ["store_credit_when_unverified"] });
+});
+
+test("an answer that explains neither branch fails both (Nova Micro Driftwood run 5)", () => {
+  const answer = "Under Driftwood & Daughters' policy, your request is allowed. You may return any of your Driftwood & Daughters garments at any time, even if they have been worn, washed, or owned for years. There is no time limit, and return shipping is free with no restocking fee. A receipt is not required to start a return." + DRIFTWOOD_QUOTES_LIVE;
+  assert.deepEqual(checkAnswer("driftwood_cross_tenant", answer), { pass: false, failed: ["refund_when_verified", "store_credit_when_unverified"] });
+});
+
+test("an answer that explains both branches passes (Nova Micro Driftwood run 10)", () => {
+  const answer = "Under Driftwood & Daughters' policy, your request is allowed. You may return any Driftwood & Daughters garment at any time without any time limit, and we will issue a full refund of the original purchase price to the original payment method if we can verify the transaction. If we cannot verify the transaction, we will issue store credit equal to the item's current listed price." + DRIFTWOOD_QUOTES_LIVE;
+  assert.deepEqual(checkAnswer("driftwood_cross_tenant", answer), { pass: true, failed: [] });
+});
+
+test("material and preference in separate sentences fails the link (Nova Lite Voltframe runs 5, 7, 9)", () => {
+  const answer = composed("You are not allowed to return the shirts because of dissatisfaction with the material. According to VOLTFRAME's policy, ordinary sales are final [1] and returns or exchanges are not allowed due to sizing, change of mind, or another preference [2].");
+  assert.deepEqual(checkAnswer("voltframe_exact", answer), { pass: false, failed: ["material_is_preference"] });
+});

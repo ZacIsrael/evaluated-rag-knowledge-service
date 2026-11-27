@@ -12,6 +12,7 @@ import {
   composeStructuredAnswer,
   numberPassage,
   parseStructuredReply,
+  structuredMaxTokens,
   StructuredOutputError,
 } from "./generation-structured.js";
 
@@ -62,7 +63,7 @@ export async function runGeneration(
         },
       ],
       // Bound output length and make generation as deterministic as supported.
-      inferenceConfig: { maxTokens: structured ? 400 : 300, temperature: 0 },
+      inferenceConfig: { maxTokens: structured ? structuredMaxTokens(passage.text) : 300, temperature: 0 },
     })
   );
 

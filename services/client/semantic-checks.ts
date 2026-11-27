@@ -70,14 +70,16 @@ const rules: Record<SemanticCase, Rule[]> = {
 };
 
 // The application already quotes the selected sentences, and they are written as
-// instructions to support staff. A customer-facing reason that copies one word for
-// word (Nova Lite restated all six Driftwood sentences) is not an answer to the
-// customer. Short sentences such as "Ordinary sales are final." are exempt.
+// instructions to support staff. A customer-facing answer that copies two or more
+// of them word for word is a restatement, not an answer (Nova Lite copied four to
+// nine). One copied sentence is allowed: Nova Micro repeated "A receipt is not
+// required to start a return.", a fact the customer should hear. Sentences under
+// 40 characters, such as "Ordinary sales are final.", never count.
 const squash = (t: string) => t.toLowerCase().replace(/\[\d+\]/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 function copiesQuotedPolicy(answer: string, facing: string): boolean {
   const quoted = [...answer.matchAll(/^\[\d+\] (.+)$/gm)].map((m) => squash(m[1]!)).filter((q) => q.length >= 40);
   const said = squash(facing);
-  return quoted.some((q) => said.includes(q));
+  return quoted.filter((q) => said.includes(q)).length >= 2;
 }
 
 export const semanticRuleIds: readonly string[] = [
