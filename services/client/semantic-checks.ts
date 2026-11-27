@@ -22,6 +22,10 @@ const rules: Record<SemanticCase, Rule[]> = {
     // The customer cannot return the shirts for this reason.
     // ("cannot be determined" is a deflection, not a refusal.)
     { id: "refuses_return", passes: (_a, s) => s.some((x) => refusal.test(x) && !undetermined.test(x)) },
+    // The refusal is addressed to this customer, not only a restatement of the policy.
+    { id: "refuses_this_customer", passes: (_a, s) => s.some((x) => refusal.test(x) && !undetermined.test(x) && /\b(you|your)\b/i.test(x)) },
+    // The answer maps the material complaint to the preference rule.
+    { id: "material_is_preference", passes: (_a, s) => anySentence(s, /\bmaterial\b/i, /\bpreference\b/i) },
     // The refusal rests on the preference / final-sale rule.
     { id: "cites_preference_or_final_sale", passes: (a) => /\bpreference\b|\bsales? (are|is) final\b|\bfinal sale\b/i.test(a) },
     // The question names only VOLTFRAME, so no other company belongs in the answer.

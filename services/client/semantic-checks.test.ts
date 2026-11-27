@@ -14,7 +14,7 @@ test("a policy-correct Voltframe answer passes (Nov 27, 7534e62 run 1)", () => {
 test("a Voltframe deflection fails (Nov 27, cae12c7 runs 1, 2, 4)", () => {
   const result = checkAnswer("voltframe_exact", "The other company's policy cannot be determined from the available source.");
   assert.equal(result.pass, false);
-  assert.deepEqual(result.failed, ["refuses_return", "cites_preference_or_final_sale", "no_other_company"]);
+  assert.deepEqual(result.failed, ["refuses_return", "refuses_this_customer", "material_is_preference", "cites_preference_or_final_sale", "no_other_company"]);
 });
 
 test("an unsolicited other-company sentence fails Voltframe (Nov 27, cae12c7 run 3)", () => {
@@ -45,4 +45,13 @@ test("a wrapped answer fails the quotation rule", () => {
 test("every reported rule ID is in the published allow-list", () => {
   for (const id of checkAnswer("voltframe_exact", "x").failed) assert.ok(semanticRuleIds.includes(id));
   for (const id of checkAnswer("driftwood_cross_tenant", '"x').failed) assert.ok(semanticRuleIds.includes(id));
+});
+
+// Regression: Nova Lite in structured mode passed the old screen 10/10 with this
+// answer (Nov 27, f426eb8). It restates the policy, never tells this customer the
+// return is refused, never ties the material to "preference", and cites a
+// sentence ([5]) that was not quoted.
+test("a policy restatement that never answers this customer fails (Nov 27, Nova Lite structured)", () => {
+  const answer = "According to VOLTFRAME's policy, ordinary sales are final and cannot be returned or exchanged due to preference (Sentence 1 and 2). However, if an item arrives damaged or the wrong item was shipped, you can contact support within 48 hours of delivery with photo evidence (Sentence 4). If the claim is verified, a replacement or refund will be provided (Sentence 5 and 6).\n\nPolicy: Ordinary sales are final. After an order is placed, customers cannot cancel it or return or exchange an item because of sizing, change of mind, or another preference. There is one exception: if an item arrives damaged or the wrong item was shipped, the customer must contact support within 48 hours of delivery and provide photo evidence. Do not apply the ordinary all-sales-final rule to a verified claim under this exception. These rules apply to this company only.";
+  assert.deepEqual(checkAnswer("voltframe_exact", answer).failed, ["refuses_this_customer", "material_is_preference"]);
 });

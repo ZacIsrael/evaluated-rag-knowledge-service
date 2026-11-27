@@ -11,6 +11,7 @@ import {
   numberPassage,
   otherCompanyNamed,
   parseStructuredReply,
+  referencedSentences,
 } from "./generation-structured.js";
 import { checkAnswer } from "../client/semantic-checks.js";
 
@@ -30,28 +31,49 @@ test("passages are numbered sentence by sentence, without Markdown emphasis", ()
   assert.match(message, /Policy of VOLTFRAME \(numbered sentences\):\n\[1\] Ordinary sales are final\.\n\[2\] /);
 });
 
-// Regression for 0/10: the composed Voltframe answer quotes the exception verbatim
-// instead of letting the model paraphrase the policy as "for any reason".
-test("a Voltframe decision composes a cited refusal that quotes the exception", () => {
-  const reply = parseStructuredReply(JSON.stringify({
-    decision: "answer", ruleSentences: [4, 1, 2, 2],
-    conclusion: "You cannot return the shirts: dissatisfaction with the material is a preference, and the damaged-or-wrong-item exception does not apply.",
+const reply = (o: Record<string, unknown>, count: number) => parseStructuredReply(JSON.stringify(o), count);
+
+test("the application states the outcome and quotes numbered rules", () => {
+  const answer = composeStructuredAnswer(reply({
+    outcome: "not_allowed", ruleSentences: [4, 1, 2, 2],
+    reason: "Dissatisfaction with the material is a preference, so you cannot return the shirts; the damaged-or-wrong-item exception [4] does not apply.",
     otherCompany: "VOLTFRAME",
-  }), 7);
-  const answer = composeStructuredAnswer(reply, VOLTFRAME, VQ, "voltframe")!;
-  // Sentences are quoted once, in passage order; the labeled company is never "other".
-  assert.match(answer, /\n\nPolicy: Ordinary sales are final\. After an order is placed, .* There is one exception: /);
+  }, 7), VOLTFRAME, VQ, "voltframe")!;
+  assert.match(answer, /^Under VOLTFRAME's policy, your request is not allowed\. Dissatisfaction/);
+  assert.match(answer, /\n\nPolicy:\n\[1\] Ordinary sales are final\.\n\[2\] After an order is placed, .*\n\[4\] There is one exception: /);
+  // The labeled company is never treated as "another company".
   assert.equal(answer.includes("cannot be determined"), false);
   assert.deepEqual(checkAnswer("voltframe_exact", answer), { pass: true, failed: [] });
 });
 
-test("a Driftwood decision applies only Driftwood's rules and adds the Voltframe sentence", () => {
-  const reply = parseStructuredReply("```json\n" + JSON.stringify({
-    decision: "answer", ruleSentences: [1, 2, 4, 6],
-    conclusion: "You can return your Driftwood & Daughters items at any time; a verified purchase gets a full refund, otherwise store credit.",
+// Regression (Nov 27, Nova Lite structured): the reason cited "Sentence 5 and 6"
+// but sentence 5 was not among the quoted rules. Every cited sentence is now quoted.
+test("every sentence the reason cites is quoted", () => {
+  const live = "According to VOLTFRAME's policy, ordinary sales are final and cannot be returned or exchanged due to preference (Sentence 1 and 2). However, if an item arrives damaged or the wrong item was shipped, you can contact support within 48 hours of delivery with photo evidence (Sentence 4). If the claim is verified, a replacement or refund will be provided (Sentence 5 and 6).";
+  assert.deepEqual(referencedSentences(live, 7).sort(), [1, 2, 4, 5, 6]);
+  const answer = composeStructuredAnswer(reply({
+    outcome: "not_allowed", ruleSentences: [1, 2, 4, 6, 7], reason: live, otherCompany: null,
+  }, 7), VOLTFRAME, VQ, "voltframe")!;
+  for (const n of [1, 2, 4, 5, 6, 7]) assert.match(answer, new RegExp(`\\n\\[${n}\\] `));
+  // The outcome sentence now refuses this customer directly, but the reason still
+  // never maps the material to "preference", so the live screen still fails it.
+  assert.deepEqual(checkAnswer("voltframe_exact", answer).failed, ["material_is_preference"]);
+});
+
+test("references in several forms are parsed; a sentence that does not exist fails closed", () => {
+  assert.deepEqual(referencedSentences("See [2] and sentences 4-6, and Sentence 7.", 7).sort(), [2, 4, 5, 6, 7]);
+  assert.deepEqual(referencedSentences("No references here.", 7), []);
+  assert.throws(() => referencedSentences("As sentence 9 says", 7), StructuredOutputError);
+  assert.throws(() => referencedSentences("See [0].", 7), StructuredOutputError);
+});
+
+test("a Driftwood reply applies only Driftwood's rules and adds the Voltframe sentence", () => {
+  const answer = composeStructuredAnswer(parseStructuredReply("```json\n" + JSON.stringify({
+    outcome: "conditional", ruleSentences: [1, 2, 4, 6],
+    reason: "You can return your Driftwood & Daughters items at any time; a verified purchase gets a full refund [4], otherwise store credit [6].",
     otherCompany: "VOLTFRAME",
-  }) + "\n```", 9);
-  const answer = composeStructuredAnswer(reply, DRIFTWOOD, DQ, "driftwood-daughters")!;
+  }) + "\n```", 9), DRIFTWOOD, DQ, "driftwood-daughters")!;
+  assert.match(answer, /^Under Driftwood & Daughters' policy, your request is allowed, subject to the conditions quoted below\./);
   assert.match(answer, /\n\nVOLTFRAME's policy cannot be determined from the available source\.$/);
   assert.deepEqual(checkAnswer("driftwood_cross_tenant", answer), { pass: true, failed: [] });
 });
@@ -64,25 +86,26 @@ test("the other-company sentence requires a different company named in the quest
   assert.equal(otherCompanyNamed(null, DQ, "driftwood-daughters"), null);
 });
 
-test("an explicit decline is an abstention", () => {
-  const reply = parseStructuredReply('{"decision":"insufficient","ruleSentences":[],"conclusion":"","otherCompany":null}', 7);
-  assert.equal(composeStructuredAnswer(reply, VOLTFRAME, "What are your store hours?", "voltframe"), null);
+test("an insufficient outcome is an abstention", () => {
+  const r = parseStructuredReply('{"outcome":"insufficient","ruleSentences":[],"reason":"","otherCompany":null}', 7);
+  assert.equal(composeStructuredAnswer(r, VOLTFRAME, "What are your store hours?", "voltframe"), null);
 });
 
 test("malformed or inconsistent replies fail closed", () => {
   const bad = [
     "The policy does not allow returns.",
-    '{"decision":"answer","ruleSentences":[8],"conclusion":"x","otherCompany":null}',
-    '{"decision":"answer","ruleSentences":[1.5],"conclusion":"x","otherCompany":null}',
-    '{"decision":"answer","ruleSentences":[],"conclusion":"x","otherCompany":null}',
-    '{"decision":"answer","ruleSentences":[1],"conclusion":"","otherCompany":null}',
-    '{"decision":"maybe","ruleSentences":[1],"conclusion":"x","otherCompany":null}',
-    '{"decision":"answer","ruleSentences":[1],"conclusion":"x","otherCompany":null,"answer":"extra"}',
+    '{"outcome":"not_allowed","ruleSentences":[8],"reason":"x","otherCompany":null}',
+    '{"outcome":"not_allowed","ruleSentences":[1.5],"reason":"x","otherCompany":null}',
+    '{"outcome":"not_allowed","ruleSentences":[],"reason":"x","otherCompany":null}',
+    '{"outcome":"not_allowed","ruleSentences":[1],"reason":"","otherCompany":null}',
+    '{"outcome":"maybe","ruleSentences":[1],"reason":"x","otherCompany":null}',
+    '{"decision":"answer","ruleSentences":[1],"conclusion":"x","otherCompany":null}',
+    '{"outcome":"not_allowed","ruleSentences":[1],"reason":"x","otherCompany":null,"answer":"extra"}',
   ];
   for (const text of bad) assert.throws(() => parseStructuredReply(text, 7), StructuredOutputError, text);
 });
 
-test("the abstention token inside a structured conclusion still fails closed", () => {
-  const reply = parseStructuredReply('{"decision":"answer","ruleSentences":[1],"conclusion":"Sales are final. Other: INSUFFICIENT_CONTEXT.","otherCompany":null}', 7);
-  assert.throws(() => composeStructuredAnswer(reply, VOLTFRAME, VQ, "voltframe"), MixedAbstentionError);
+test("the abstention token inside a structured reason still fails closed", () => {
+  const r = parseStructuredReply('{"outcome":"not_allowed","ruleSentences":[1],"reason":"Sales are final. Other: INSUFFICIENT_CONTEXT.","otherCompany":null}', 7);
+  assert.throws(() => composeStructuredAnswer(r, VOLTFRAME, VQ, "voltframe"), MixedAbstentionError);
 });
