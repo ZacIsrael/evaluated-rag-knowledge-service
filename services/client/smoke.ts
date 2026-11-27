@@ -4,6 +4,7 @@ import { request as httpsRequest } from "node:https";
 import { SpiffeClient } from "@jeengbe/spiffe";
 import { spiffeIdFromSan, apiId } from "../api/identity.js";
 import { watchX509TlsMaterial } from "../shared/spiffe-x509.js";
+import { checkAnswer, isSemanticCase } from "./semantic-checks.js";
 
 // Compose sets the identity expected from this container's workload label.
 const expectedId = process.env.EXPECTED_CALLER_ID;
@@ -76,6 +77,25 @@ const result = await new Promise<{ status: number; body: string }>(
   }
 );
 
+// Optional keyword screen for an exact demo-plan answer (see semantic-checks.ts).
+// It runs only when SEMANTIC_CASE names a known case and the API answered.
+const semanticCase = process.env.SEMANTIC_CASE;
+if (semanticCase !== undefined && !isSemanticCase(semanticCase)) {
+  throw new Error("Unknown SEMANTIC_CASE");
+}
+let semantic: { pass: boolean; failed: string[] } | null = null;
+if (semanticCase && result.status === 200) {
+  try {
+    const parsed: unknown = JSON.parse(result.body);
+    if (parsed && typeof parsed === "object" && "abstained" in parsed &&
+      parsed.abstained === false && "answer" in parsed && typeof parsed.answer === "string") {
+      semantic = checkAnswer(semanticCase, parsed.answer);
+    }
+  } catch {
+    // An invalid body is still handled by the normal smoke assertions below.
+  }
+}
+
 if (process.env.SANITIZED_OUTPUT === "1") {
   // Emit status and a known citation before assertions so a failing check can
   // still report its observed HTTP status without saving a raw response.
@@ -95,6 +115,7 @@ if (process.env.SANITIZED_OUTPUT === "1") {
   console.log(`SANITIZED_DEMO_RESULT=${JSON.stringify({
     httpStatus: result.status,
     documentId,
+    semantic,
   })}`);
 }
 
@@ -140,6 +161,13 @@ if (result.status === 200) {
 }
 
 if (process.env.SANITIZED_OUTPUT !== "1") {
-  // The ordinary smoke run prints the fictional answer for human policy review.
+  // The ordinary smoke run prints the fictional answer for human policy review,
+  // including when the semantic screen fails, so the wording can be read.
   console.log(`${expectedId}: HTTP ${result.status} ${result.body}`);
+}
+if (semanticCase) {
+  // A 200 with the right citation is not enough for an exact demo-plan case.
+  if (!semantic) throw new Error("Semantic check could not run: no answer to screen");
+  console.log(`SEMANTIC_CHECK=${semantic.pass ? "pass" : `fail:${semantic.failed.join(",")}`}`);
+  if (!semantic.pass) process.exitCode = 1;
 }

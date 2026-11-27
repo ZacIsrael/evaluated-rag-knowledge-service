@@ -19,6 +19,7 @@ const checks = [
     documentId: "voltframe-returns-v1",
     question: "I purchased two shirts from VOLTFRAME two weeks ago, but I'm not satisfied with the material and want to send them back. How can I do so?",
     expectedStatus: 200,
+    semanticCase: "voltframe_exact",
   },
   {
     name: "driftwood_cross_tenant_question",
@@ -27,6 +28,7 @@ const checks = [
     documentId: "driftwood-returns-v1",
     question: "I purchased shirts and pants from both Driftwood & Daughters and VOLTFRAME a few weeks ago. I'm not satisfied with any of the items, so I'm going to return everything tomorrow. What are my options?",
     expectedStatus: 200,
+    semanticCase: "driftwood_cross_tenant",
   },
   {
     name: "unauthorized_caller",
@@ -35,6 +37,7 @@ const checks = [
     documentId: null,
     question: null,
     expectedStatus: 403,
+    semanticCase: null,
   },
   {
     name: "client_supplied_tenant_rejected",
@@ -43,6 +46,7 @@ const checks = [
     documentId: null,
     question: null,
     expectedStatus: 400,
+    semanticCase: null,
   },
 ] as const;
 
@@ -52,6 +56,7 @@ async function runCheck(check: typeof checks[number]): Promise<CheckResult> {
   const args = ["compose", "--profile", "api", "--profile", "smoke", "run", "--rm",
     "-e", "SANITIZED_OUTPUT=1", "-e", "EXPECTED_STATUS"];
   if (check.question !== null) args.push("-e", "QUESTION");
+  if (check.semanticCase !== null) args.push("-e", "SEMANTIC_CASE");
   if (check.name === "client_supplied_tenant_rejected") args.push("-e", "SPOOF_TENANT_ID");
   args.push(check.service);
 
@@ -64,6 +69,7 @@ async function runCheck(check: typeof checks[number]): Promise<CheckResult> {
         SANITIZED_OUTPUT: "1",
         EXPECTED_STATUS: String(check.expectedStatus),
         ...(check.question !== null ? { QUESTION: check.question } : {}),
+        ...(check.semanticCase !== null ? { SEMANTIC_CASE: check.semanticCase } : {}),
         ...(check.name === "client_supplied_tenant_rejected"
           ? { SPOOF_TENANT_ID: "driftwood-daughters" } : {}),
       },
@@ -72,10 +78,13 @@ async function runCheck(check: typeof checks[number]): Promise<CheckResult> {
     });
     const observed = observedResult(stdout);
     if (!observed) throw new Error("Missing sanitized smoke result");
+    // An exact demo-plan case also needs its keyword screen to pass.
+    const semanticOk = check.semanticCase === null || observed.semantic?.pass === true;
     if (observed.httpStatus !== check.expectedStatus ||
-      observed.documentId !== check.documentId) {
+      observed.documentId !== check.documentId || !semanticOk) {
       return { name: check.name, status: "fail", tenantId: check.tenantId,
-        httpStatus: observed.httpStatus, documentId: observed.documentId };
+        httpStatus: observed.httpStatus, documentId: observed.documentId,
+        semantic: observed.semantic };
     }
     return {
       name: check.name,
@@ -83,6 +92,7 @@ async function runCheck(check: typeof checks[number]): Promise<CheckResult> {
       tenantId: check.tenantId,
       httpStatus: check.expectedStatus,
       documentId: check.documentId,
+      semantic: observed.semantic,
     };
   } catch (error: unknown) {
     // If assertions failed, capture the safe marker and discard all error text.
@@ -92,7 +102,8 @@ async function runCheck(check: typeof checks[number]): Promise<CheckResult> {
     const observed = observedResult(output);
     return { name: check.name, status: "fail", tenantId: check.tenantId,
       httpStatus: observed?.httpStatus ?? null,
-      documentId: observed?.documentId ?? null };
+      documentId: observed?.documentId ?? null,
+      semantic: observed?.semantic ?? null };
   }
 }
 
@@ -108,7 +119,8 @@ async function main(): Promise<void> {
   for (const check of checks) {
     const result = await runCheck(check);
     results.push(result);
-    console.log(`${check.name}: ${result.status}`);
+    const screen = result.semantic ? ` (semantic: ${result.semantic.pass ? "pass" : `fail ${result.semantic.failed.join(",")}`})` : "";
+    console.log(`${check.name}: ${result.status}${screen}`);
   }
 
   // Include only allow-listed outcomes and document IDs in the uploaded file.

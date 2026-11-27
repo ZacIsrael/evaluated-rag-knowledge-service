@@ -8,7 +8,7 @@
   },
   "type": "module",
   "scripts": {
-    "test": "npm run build && node --test dist/services/api/*.test.js dist/jobs/evidence/*.test.js",
+    "test": "npm run build && node --test dist/services/api/*.test.js dist/services/client/*.test.js dist/jobs/evidence/*.test.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "demo:evidence": "npm run build && node dist/jobs/evidence/publish.js"

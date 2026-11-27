@@ -51,7 +51,9 @@ test("an answer without the token is unchanged", () => {
 // review of the Voltframe and Driftwood answers can show that.
 test("grounding prompt still contains the labeling, scoping, refusal, and abstention rules", () => {
   assert.match(GROUNDING_PROMPT, /policy of the company named in its label/);
-  assert.match(GROUNDING_PROMPT, /First answer the question as it applies to that company/);
+  assert.match(GROUNDING_PROMPT, /Apply the policy to ordinary paraphrases of its terms: dissatisfaction/);
+  assert.match(GROUNDING_PROMPT, /mention only rules and terms that appear in the passage/);
+  assert.match(GROUNDING_PROMPT, /do not describe the rule as applying for any reason/);
   assert.match(GROUNDING_PROMPT, /That is a complete answer/);
   assert.match(GROUNDING_PROMPT, /names only the labeled company is not about any other company/);
   assert.match(GROUNDING_PROMPT, /do not say the passage allows or forbids its purchases/);
