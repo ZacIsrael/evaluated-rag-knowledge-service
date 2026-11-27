@@ -105,6 +105,7 @@ test("malformed or inconsistent replies fail closed", () => {
     ['{"decision":"answer","ruleSentences":[1],"conclusion":"x","otherCompany":null}', "wrong_keys"],
     ['{"outcome":"not_allowed","ruleSentences":[1],"reason":"x","otherCompany":null,"answer":"extra"}', "wrong_keys"],
     ['{"outcome":"not_allowed","ruleSentences":[1],"reason":7,"otherCompany":null}', "bad_reason"],
+    [`{"outcome":"not_allowed","ruleSentences":[1],"reason":"${"x".repeat(801)}","otherCompany":null}`, "reason_too_long"],
     ['{"outcome":"not_allowed","ruleSentences":[1],"reason":"x","otherCompany":["VOLTFRAME"]}', "bad_other_company"],
   ];
   for (const [text, code] of bad) {

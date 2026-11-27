@@ -14,6 +14,7 @@ export type StructuredFailure =
   | "bad_outcome"
   | "bad_rule_sentences"
   | "bad_reason"
+  | "reason_too_long"
   | "bad_other_company"
   | "missing_rules_or_reason"
   | "bad_reference";
@@ -88,7 +89,8 @@ export function parseStructuredReply(text: string, sentenceCount: number): Struc
     Number.isInteger(n) && (n as number) >= 1 && (n as number) <= sentenceCount)) {
     throw new StructuredOutputError("bad_rule_sentences");
   }
-  if (typeof v.reason !== "string" || v.reason.length > 800) throw new StructuredOutputError("bad_reason");
+  if (typeof v.reason !== "string") throw new StructuredOutputError("bad_reason");
+  if (v.reason.length > 800) throw new StructuredOutputError("reason_too_long");
   if (v.otherCompany !== null && (typeof v.otherCompany !== "string" || v.otherCompany.length > 100)) {
     throw new StructuredOutputError("bad_other_company");
   }
