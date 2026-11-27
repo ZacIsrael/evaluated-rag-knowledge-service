@@ -239,6 +239,8 @@ services:
       RAG_RUNTIME_ROLE_ARN: ${RAG_RUNTIME_ROLE_ARN:-}
       # Use the log group created by the foundation; its stream is named rag.
       RAG_LOG_GROUP_NAME: ${RAG_LOG_GROUP_NAME:-}
+      # "text" (default) or "structured"; see services/api/model.ts.
+      GENERATION_MODE: ${GENERATION_MODE:-text}
 
     depends_on:
       retriever:
