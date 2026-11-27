@@ -7,6 +7,7 @@ import {
   ABSTAIN_TOKEN,
   GROUNDING_PROMPT,
   MixedAbstentionError,
+  failureCategory,
   interpretModelText,
 } from "./generation.js";
 
@@ -43,11 +44,15 @@ test("an answer without the token is unchanged", () => {
   assert.equal(interpretModelText(reply), reply);
 });
 
-// Guards against accidental deletion of the prompt rules this fix depends on.
-// It does not show that Nova follows them.
+// Guards against accidental deletion of the prompt rules these fixes depend on.
+// It does not show that Nova follows them: only repeated live runs and human
+// review of the Voltframe and Driftwood answers can show that.
 test("grounding prompt still contains the refusal, scoping, and abstention rules", () => {
+  assert.match(GROUNDING_PROMPT, /Apply it only to purchases from that company/);
   assert.match(GROUNDING_PROMPT, /That is a complete answer/);
-  assert.match(GROUNDING_PROMPT, /Mention another company only if the question names one/);
+  assert.match(GROUNDING_PROMPT, /do not say the passage allows or forbids them/);
+  assert.match(GROUNDING_PROMPT, /cannot be determined from the available source/);
+  assert.match(GROUNDING_PROMPT, /Do not mention other companies when the question does not name one/);
   assert.match(GROUNDING_PROMPT, /only when the passage does not address the question at all/);
 });
 
@@ -67,4 +72,26 @@ test("mixed output rejects answerQuestion instead of returning a citation", asyn
     ),
     MixedAbstentionError
   );
+});
+
+// Regression: on Nov 27 two Driftwood requests returned 502 and the API logged
+// only "API request failed", so the cause could not be read from logs. Each
+// failure now maps to a fixed label that never includes the error message.
+test("failure categories distinguish 502 causes without exposing messages", () => {
+  assert.equal(failureCategory(new MixedAbstentionError()), "model_mixed_abstention_token");
+  assert.equal(failureCategory(new Error("Bedrock returned no text")), "model_empty_text");
+  assert.equal(failureCategory(new Error("Retriever tenant mismatch")), "retriever_tenant_mismatch");
+  assert.equal(failureCategory(new Error("Retriever failed")), "retriever_error");
+  assert.equal(failureCategory(new Error("Retriever timed out")), "retriever_error");
+  const refused = Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+  assert.equal(failureCategory(refused), "network_ECONNREFUSED");
+
+  const throttled = new Error("Rate exceeded for account 111122223333 on question: PRIVATE QUESTION");
+  throttled.name = "ThrottlingException";
+  const label = failureCategory(throttled);
+  assert.equal(label, "aws_ThrottlingException");
+  assert.equal(label.includes("111122223333") || label.includes("PRIVATE"), false);
+
+  assert.equal(failureCategory(new Error("PRIVATE ANSWER TEXT")), "other_error");
+  assert.equal(failureCategory("not an error"), "unknown");
 });

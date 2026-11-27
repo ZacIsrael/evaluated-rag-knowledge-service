@@ -10,6 +10,7 @@ import { SpiffeClient } from "@jeengbe/spiffe";
 import { answerQuestion, type Passage } from "./answer.js";
 import { apiId, retrieverId, spiffeIdFromSan, tenantForCaller } from "./identity.js";
 import { generateAnswer } from "./model.js";
+import { failureCategory } from "./generation.js";
 import { createRequestAuditWriter } from "./request-audit.js";
 import {
   watchX509TlsMaterial,
@@ -212,9 +213,9 @@ const server = createServer(
       response.writeHead(200, { "content-type": "application/json" }).end(
         JSON.stringify(result)
       );
-    } catch {
-      // Do not log question text, model output, or retrieved passage content.
-      console.error("API request failed");
+    } catch (error) {
+      // Log only a fixed category: no question, model output, passage, or error message.
+      console.error(`API request failed: ${failureCategory(error)}`);
       response.writeHead(502).end("Answer unavailable\n");
     }
   }
