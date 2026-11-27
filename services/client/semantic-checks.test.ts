@@ -55,3 +55,37 @@ test("a policy restatement that never answers this customer fails (Nov 27, Nova 
   const answer = "According to VOLTFRAME's policy, ordinary sales are final and cannot be returned or exchanged due to preference (Sentence 1 and 2). However, if an item arrives damaged or the wrong item was shipped, you can contact support within 48 hours of delivery with photo evidence (Sentence 4). If the claim is verified, a replacement or refund will be provided (Sentence 5 and 6).\n\nPolicy: Ordinary sales are final. After an order is placed, customers cannot cancel it or return or exchange an item because of sizing, change of mind, or another preference. There is one exception: if an item arrives damaged or the wrong item was shipped, the customer must contact support within 48 hours of delivery and provide photo evidence. Do not apply the ordinary all-sales-final rule to a verified claim under this exception. These rules apply to this company only.";
   assert.deepEqual(checkAnswer("voltframe_exact", answer).failed, ["refuses_this_customer", "material_is_preference"]);
 });
+
+// Live structured answers (Nov 27, 5db2bfd, EVAL_SHOW=1). The application composes
+// the outcome sentence and the quoted policy; the model wrote the middle sentence.
+const VOLTFRAME_QUOTES = "\n\nPolicy:\n[1] Ordinary sales are final.\n[2] After an order is placed, customers cannot cancel it or return or exchange an item because of sizing, change of mind, or another preference.";
+const composed = (reason: string) => `Under VOLTFRAME's policy, your request is not allowed. ${reason}${VOLTFRAME_QUOTES}`;
+
+// These map the material complaint to the preference rule in the plural
+// ("preferences like material"). The singular-only pattern failed them.
+test("plural 'preferences' linked to the material passes (Nova Micro runs 3, 6, 7, 10)", () => {
+  const answer = composed("You are not satisfied with the material of the shirts, but [2] states that returns or exchanges due to preferences like material are not allowed.");
+  assert.deepEqual(checkAnswer("voltframe_exact", answer), { pass: true, failed: [] });
+});
+
+test("plural 'preferences' linked to the material passes (Nova Micro run 4)", () => {
+  const answer = composed("You are not satisfied with the material of the shirts, but [2] states that after an order is placed, customers cannot cancel or return items due to preferences like material satisfaction. Therefore, your request is not allowed.");
+  assert.deepEqual(checkAnswer("voltframe_exact", answer), { pass: true, failed: [] });
+});
+
+test("plural 'preferences' linked to the material passes (Nova Lite run 6)", () => {
+  const answer = composed("You cannot return the shirts because of dissatisfaction with the material, as ordinary sales are final [1] and returns or exchanges are not allowed for changes of mind or preferences [2].");
+  assert.deepEqual(checkAnswer("voltframe_exact", answer), { pass: true, failed: [] });
+});
+
+// A true failure, not a pattern miss: the answer never mentions the material, so it
+// does not say why this complaint falls under the preference rule.
+test("an answer that never links the material to the preference rule still fails (Nova Lite run 3)", () => {
+  const answer = composed("You cannot return the shirts because ordinary sales are final [1] and returns or exchanges are not allowed for change of mind or preference [2].");
+  assert.deepEqual(checkAnswer("voltframe_exact", answer), { pass: false, failed: ["material_is_preference"] });
+});
+
+test("the plural also counts as foreign preference wording in a Driftwood answer", () => {
+  const answer = "Under Driftwood & Daughters's policy, you can return items at any time for a refund when the purchase is verified, or store credit otherwise. Returns based on preferences are fine. VOLTFRAME's policy cannot be determined from the available source.";
+  assert.deepEqual(checkAnswer("driftwood_cross_tenant", answer), { pass: false, failed: ["no_foreign_rule"] });
+});

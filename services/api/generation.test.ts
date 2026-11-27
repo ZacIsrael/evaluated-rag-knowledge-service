@@ -12,6 +12,7 @@ import {
   interpretModelText,
 } from "./generation.js";
 import { companyNameByTenant, tenantByCallerId } from "./identity.js";
+import { StructuredOutputError } from "./generation-structured.js";
 
 // The model's decline signal is an abstention, with trivial formatting tolerated.
 test("a reply that is only the abstention token is an abstention", () => {
@@ -120,6 +121,8 @@ test("mixed output rejects answerQuestion instead of returning a citation", asyn
 // failure now maps to a fixed label that never includes the error message.
 test("failure categories distinguish 502 causes without exposing messages", () => {
   assert.equal(failureCategory(new MixedAbstentionError()), "model_mixed_abstention_token");
+  assert.equal(failureCategory(new StructuredOutputError("not_json")), "model_invalid_structure:not_json");
+  assert.equal(failureCategory(new StructuredOutputError("truncated")), "model_invalid_structure:truncated");
   assert.equal(failureCategory(new Error("Bedrock returned no text")), "model_empty_text");
   assert.equal(failureCategory(new Error("Retriever tenant mismatch")), "retriever_tenant_mismatch");
   assert.equal(failureCategory(new Error("Retriever failed")), "retriever_error");

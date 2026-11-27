@@ -9,7 +9,9 @@
 //   EVAL_MODELS  comma-separated Bedrock model IDs (default: Nova Micro, Nova Lite)
 //   EVAL_MODES   comma-separated "text" and/or "structured" (default: both)
 //   EVAL_RUNS    calls per question per combination (default: 10)
-//   EVAL_SHOW=1  also print answers that fail the screen, for human review
+//   EVAL_SHOW=1    also print answers that fail the screen, and the raw model
+//                  text of any reply rejected as malformed, for human review
+//   EVAL_SHOW=all  print every answer, passing ones included
 //
 // Retrieval uses the runtime role when RAG_RUNTIME_ROLE_ARN is set. Generation
 // uses the local AWS profile, so models outside the role's allow-list can be
@@ -38,7 +40,8 @@ const models = (process.env.EVAL_MODELS ?? "amazon.nova-micro-v1:0,amazon.nova-l
 const modes = (process.env.EVAL_MODES ?? "text,structured").split(",").map((m) => m.trim())
   .filter((m): m is GenerationMode => m === "text" || m === "structured");
 const runs = Math.max(1, Math.min(50, Number(process.env.EVAL_RUNS ?? 10) || 10));
-const show = process.env.EVAL_SHOW === "1";
+const show = process.env.EVAL_SHOW === "1" || process.env.EVAL_SHOW === "all";
+const showAll = process.env.EVAL_SHOW === "all";
 
 const bedrock = new BedrockRuntimeClient({ region: process.env.AWS_REGION ?? "us-east-1" });
 
@@ -49,11 +52,12 @@ for (const model of models) {
       for (let i = 1; i <= runs; i++) {
         let label: string;
         let answer: string | null = null;
+        let raw: string | null = null;
         try {
           const passage = await retrieve(c.question, c.tenant);
           if (!passage) label = "RETRIEVAL_NO_MATCH";
           else {
-            answer = await runGeneration(bedrock, model, mode, c.question, passage);
+            answer = await runGeneration(bedrock, model, mode, c.question, passage, (t) => { raw = t; });
             if (answer === null) label = "ABSTAINED";
             else {
               const r = checkAnswer(c.semanticCase, answer);
@@ -61,10 +65,14 @@ for (const model of models) {
             }
           }
         } catch (error) {
-          label = `ERROR:${error instanceof Error ? error.name : "unknown"}`;
+          const name = error instanceof Error ? error.name : "unknown";
+          const reason = (error as { reason?: unknown }).reason;
+          label = typeof reason === "string" ? `ERROR:${name}(${reason})` : `ERROR:${name}`;
         }
         tally[label] = (tally[label] ?? 0) + 1;
-        if (show && answer !== null && label !== "PASS") console.log(`--- ${model} ${mode} ${c.semanticCase} #${i} ${label}\n${answer}`);
+        // Terminal only. Raw text is shown for rejected replies, never for passing ones.
+        if (show && answer !== null && (showAll || label !== "PASS")) console.log(`--- ${model} ${mode} ${c.semanticCase} #${i} ${label}\n${answer}`);
+        else if (show && answer === null && raw !== null && label.startsWith("ERROR:")) console.log(`--- ${model} ${mode} ${c.semanticCase} #${i} ${label} (raw model text)\n${raw}`);
       }
       const pass = tally.PASS ?? 0;
       console.log(`${model} | ${mode} | ${c.semanticCase} | ${pass}/${runs} pass | ${JSON.stringify(tally)}`);

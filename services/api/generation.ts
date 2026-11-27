@@ -41,7 +41,11 @@ export class MixedAbstentionError extends Error {
 // or AWS account details, and it is not added to the CloudWatch audit event.
 export function failureCategory(error: unknown): string {
   if (error instanceof MixedAbstentionError) return "model_mixed_abstention_token";
-  if (error instanceof Error && error.name === "StructuredOutputError") return "model_invalid_structure";
+  if (error instanceof Error && error.name === "StructuredOutputError") {
+    // The reason is one of a fixed set of codes; anything else is dropped.
+    const reason = (error as { reason?: unknown }).reason;
+    return typeof reason === "string" && /^[a-z_]+$/.test(reason) ? `model_invalid_structure:${reason}` : "model_invalid_structure";
+  }
   if (!(error instanceof Error)) return "unknown";
   if (error.message === "Bedrock returned no text") return "model_empty_text";
   if (error.message === "Unknown tenant for passage label") return "unknown_tenant_label";

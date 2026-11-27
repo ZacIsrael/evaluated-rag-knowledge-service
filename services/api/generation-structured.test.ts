@@ -92,17 +92,30 @@ test("an insufficient outcome is an abstention", () => {
 });
 
 test("malformed or inconsistent replies fail closed", () => {
-  const bad = [
-    "The policy does not allow returns.",
-    '{"outcome":"not_allowed","ruleSentences":[8],"reason":"x","otherCompany":null}',
-    '{"outcome":"not_allowed","ruleSentences":[1.5],"reason":"x","otherCompany":null}',
-    '{"outcome":"not_allowed","ruleSentences":[],"reason":"x","otherCompany":null}',
-    '{"outcome":"not_allowed","ruleSentences":[1],"reason":"","otherCompany":null}',
-    '{"outcome":"maybe","ruleSentences":[1],"reason":"x","otherCompany":null}',
-    '{"decision":"answer","ruleSentences":[1],"conclusion":"x","otherCompany":null}',
-    '{"outcome":"not_allowed","ruleSentences":[1],"reason":"x","otherCompany":null,"answer":"extra"}',
+  // Each rejection carries a fixed code naming the check that failed.
+  const bad: Array<[string, string]> = [
+    ["The policy does not allow returns.", "not_json"],
+    ['{"outcome":"not_allowed","ruleSentences":[1],"reason":"cut off', "not_json"],
+    ["[1, 2]", "not_object"],
+    ['{"outcome":"not_allowed","ruleSentences":[8],"reason":"x","otherCompany":null}', "bad_rule_sentences"],
+    ['{"outcome":"not_allowed","ruleSentences":[1.5],"reason":"x","otherCompany":null}', "bad_rule_sentences"],
+    ['{"outcome":"not_allowed","ruleSentences":[],"reason":"x","otherCompany":null}', "missing_rules_or_reason"],
+    ['{"outcome":"not_allowed","ruleSentences":[1],"reason":"","otherCompany":null}', "missing_rules_or_reason"],
+    ['{"outcome":"maybe","ruleSentences":[1],"reason":"x","otherCompany":null}', "bad_outcome"],
+    ['{"decision":"answer","ruleSentences":[1],"conclusion":"x","otherCompany":null}', "wrong_keys"],
+    ['{"outcome":"not_allowed","ruleSentences":[1],"reason":"x","otherCompany":null,"answer":"extra"}', "wrong_keys"],
+    ['{"outcome":"not_allowed","ruleSentences":[1],"reason":7,"otherCompany":null}', "bad_reason"],
+    ['{"outcome":"not_allowed","ruleSentences":[1],"reason":"x","otherCompany":["VOLTFRAME"]}', "bad_other_company"],
   ];
-  for (const text of bad) assert.throws(() => parseStructuredReply(text, 7), StructuredOutputError, text);
+  for (const [text, code] of bad) {
+    assert.throws(() => parseStructuredReply(text, 7),
+      (e: unknown) => e instanceof StructuredOutputError && e.reason === code, text);
+  }
+});
+
+test("a reason citing a sentence outside the passage is rejected as bad_reference", () => {
+  assert.throws(() => referencedSentences("As sentence 9 says", 7),
+    (e: unknown) => e instanceof StructuredOutputError && e.reason === "bad_reference");
 });
 
 test("the abstention token inside a structured reason still fails closed", () => {

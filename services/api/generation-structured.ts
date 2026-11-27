@@ -5,11 +5,27 @@
 import { ABSTAIN_TOKEN, MixedAbstentionError } from "./generation.js";
 import { companyNameByTenant } from "./identity.js";
 
+// Fixed, content-free codes for why a structured reply was rejected.
+export type StructuredFailure =
+  | "truncated"
+  | "not_json"
+  | "not_object"
+  | "wrong_keys"
+  | "bad_outcome"
+  | "bad_rule_sentences"
+  | "bad_reason"
+  | "bad_other_company"
+  | "missing_rules_or_reason"
+  | "bad_reference";
+
 // Thrown when the reply is not the expected JSON. The API returns a 502.
+// The code names which check failed; it never carries model or request text.
 export class StructuredOutputError extends Error {
-  constructor() {
+  readonly reason: StructuredFailure;
+  constructor(reason: StructuredFailure) {
     super("Model reply did not match the structured format");
     this.name = "StructuredOutputError";
+    this.reason = reason;
   }
 }
 
@@ -62,19 +78,19 @@ export function parseStructuredReply(text: string, sentenceCount: number): Struc
   try {
     value = JSON.parse(body);
   } catch {
-    throw new StructuredOutputError();
+    throw new StructuredOutputError("not_json");
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new StructuredOutputError();
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new StructuredOutputError("not_object");
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).sort().join(",") !== "otherCompany,outcome,reason,ruleSentences") throw new StructuredOutputError();
-  if (typeof v.outcome !== "string" || !outcomes.includes(v.outcome)) throw new StructuredOutputError();
+  if (Object.keys(v).sort().join(",") !== "otherCompany,outcome,reason,ruleSentences") throw new StructuredOutputError("wrong_keys");
+  if (typeof v.outcome !== "string" || !outcomes.includes(v.outcome)) throw new StructuredOutputError("bad_outcome");
   if (!Array.isArray(v.ruleSentences) || !v.ruleSentences.every((n) =>
     Number.isInteger(n) && (n as number) >= 1 && (n as number) <= sentenceCount)) {
-    throw new StructuredOutputError();
+    throw new StructuredOutputError("bad_rule_sentences");
   }
-  if (typeof v.reason !== "string" || v.reason.length > 800) throw new StructuredOutputError();
+  if (typeof v.reason !== "string" || v.reason.length > 800) throw new StructuredOutputError("bad_reason");
   if (v.otherCompany !== null && (typeof v.otherCompany !== "string" || v.otherCompany.length > 100)) {
-    throw new StructuredOutputError();
+    throw new StructuredOutputError("bad_other_company");
   }
   const reply: StructuredReply = {
     outcome: v.outcome as Outcome,
@@ -84,7 +100,7 @@ export function parseStructuredReply(text: string, sentenceCount: number): Struc
   };
   // A decided outcome must select rules and give a reason.
   if (reply.outcome !== "insufficient" && (reply.ruleSentences.length === 0 || !reply.reason)) {
-    throw new StructuredOutputError();
+    throw new StructuredOutputError("missing_rules_or_reason");
   }
   return reply;
 }
@@ -94,7 +110,7 @@ export function parseStructuredReply(text: string, sentenceCount: number): Struc
 export function referencedSentences(reason: string, sentenceCount: number): number[] {
   const found = new Set<number>();
   const add = (n: number) => {
-    if (!Number.isInteger(n) || n < 1 || n > sentenceCount) throw new StructuredOutputError();
+    if (!Number.isInteger(n) || n < 1 || n > sentenceCount) throw new StructuredOutputError("bad_reference");
     found.add(n);
   };
   for (const m of reason.matchAll(/\[(\d+)\]/g)) add(Number(m[1]));
@@ -104,7 +120,7 @@ export function referencedSentences(reason: string, sentenceCount: number): numb
       const range = part.split(/\s*(?:to|-|\u2013)\s*/i).map(Number);
       if (range.length === 2) {
         const [from, to] = range as [number, number];
-        if (to < from || to - from > sentenceCount) throw new StructuredOutputError();
+        if (to < from || to - from > sentenceCount) throw new StructuredOutputError("bad_reference");
         for (let n = from; n <= to; n++) add(n);
       } else add(range[0]!);
     }

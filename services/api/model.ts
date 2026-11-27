@@ -12,6 +12,7 @@ import {
   composeStructuredAnswer,
   numberPassage,
   parseStructuredReply,
+  StructuredOutputError,
 } from "./generation-structured.js";
 
 // "text": the model writes the answer and may reply INSUFFICIENT_CONTEXT.
@@ -36,7 +37,10 @@ export async function runGeneration(
   model: string,
   generationMode: GenerationMode,
   question: string,
-  passage: Passage
+  passage: Passage,
+  // Evaluation harness only: receives the raw model text so a person can inspect
+  // a rejected reply in their terminal. The API never passes it.
+  onRawText?: (text: string) => void
 ): Promise<string | null> {
   const structured = generationMode === "structured";
   // Send exactly the authorized passage; no other tenant's index is in scope.
@@ -70,7 +74,10 @@ export async function runGeneration(
 
   // Missing output is an error, distinct from an intentional abstention.
   if (!text) throw new Error("Bedrock returned no text");
+  onRawText?.(text);
   if (structured) {
+    // A reply cut off at the token limit is not the model's decision.
+    if (result.stopReason === "max_tokens") throw new StructuredOutputError("truncated");
     // Malformed JSON or out-of-range sentence numbers throw (API returns 502).
     const reply = parseStructuredReply(text, numberPassage(passage.text).length);
     return composeStructuredAnswer(reply, passage.text, question, passage.tenantId);

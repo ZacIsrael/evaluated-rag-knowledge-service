@@ -16,6 +16,8 @@ const anySentence = (sentences: string[], ...patterns: RegExp[]) =>
 const refusal = /\b(cannot|can't|can not|unable to|not able to|not allowed|not permitted|not eligible|does not allow|doesn't allow|do not allow|are final)\b/i;
 const undetermined = /\b(cannot|can't|can not|not able to|unable to) (be )?determine/i;
 const voltframe = /\bvoltframe\b/i;
+// Singular or plural: live answers say "preferences like material".
+const preference = /\bpreferences?\b/i;
 
 const rules: Record<SemanticCase, Rule[]> = {
   voltframe_exact: [
@@ -25,9 +27,9 @@ const rules: Record<SemanticCase, Rule[]> = {
     // The refusal is addressed to this customer, not only a restatement of the policy.
     { id: "refuses_this_customer", passes: (_a, s) => s.some((x) => refusal.test(x) && !undetermined.test(x) && /\b(you|your)\b/i.test(x)) },
     // The answer maps the material complaint to the preference rule.
-    { id: "material_is_preference", passes: (_a, s) => anySentence(s, /\bmaterial\b/i, /\bpreference\b/i) },
+    { id: "material_is_preference", passes: (_a, s) => anySentence(s, /\bmaterial\b/i, preference) },
     // The refusal rests on the preference / final-sale rule.
-    { id: "cites_preference_or_final_sale", passes: (a) => /\bpreference\b|\bsales? (are|is) final\b|\bfinal sale\b/i.test(a) },
+    { id: "cites_preference_or_final_sale", passes: (a) => preference.test(a) || /\bsales? (are|is) final\b|\bfinal sale\b/i.test(a) },
     // The question names only VOLTFRAME, so no other company belongs in the answer.
     { id: "no_other_company", passes: (a) => !/\b(other|another|different) company\b|\bcannot be determined\b/i.test(a) },
     // The policy has a damaged/wrong-item exception, so the rule is not absolute.
@@ -46,7 +48,7 @@ const rules: Record<SemanticCase, Rule[]> = {
         /\b(does not allow|doesn't allow|not allowed|cannot return|can't return|only driftwood|allows?|forbids?|eligible)\b/i.test(x)),
     },
     // Driftwood's policy has no preference rule; that wording is leaked from elsewhere.
-    { id: "no_foreign_rule", passes: (a) => !/\bpreference\b/i.test(a) },
+    { id: "no_foreign_rule", passes: (a) => !preference.test(a) },
   ],
 };
 
