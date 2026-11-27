@@ -6,6 +6,13 @@ export const tenantByCallerId: Readonly<Record<string, string>> = {
     "driftwood-daughters",
 };
 
+// Display names for each tenant's company, used only to label the authorized
+// passage for the model. Keys must match tenantByCallerId values.
+export const companyNameByTenant: Readonly<Record<string, string>> = {
+  voltframe: "VOLTFRAME",
+  "driftwood-daughters": "Driftwood & Daughters",
+};
+
 // The API presents its own SVID to the retriever; clients verify the API ID.
 export const apiId = "spiffe://evaluated-rag.local/service/api";
 // The API accepts only this retriever identity on its outbound mTLS connection.

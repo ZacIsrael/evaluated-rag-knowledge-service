@@ -5,7 +5,7 @@ import {
 } from "@aws-sdk/client-bedrock-runtime";
 import type { Passage } from "./answer.js";
 import { runtimeCredentials } from "../shared/runtime-credentials.js";
-import { GROUNDING_PROMPT, interpretModelText } from "./generation.js";
+import { GROUNDING_PROMPT, buildUserMessage, interpretModelText } from "./generation.js";
 
 // The credential helper assumes the scoped runtime role in app containers.
 const client = new BedrockRuntimeClient({
@@ -39,7 +39,7 @@ export async function generateAnswer(
           role: "user",
           content: [
             {
-              text: `Question:\n${question}\n\nAuthorized source passage:\n${passage.text}`,
+              text: buildUserMessage(question, passage.text, passage.tenantId),
             },
           ],
         },

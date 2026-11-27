@@ -7,9 +7,11 @@ import {
   ABSTAIN_TOKEN,
   GROUNDING_PROMPT,
   MixedAbstentionError,
+  buildUserMessage,
   failureCategory,
   interpretModelText,
 } from "./generation.js";
+import { companyNameByTenant, tenantByCallerId } from "./identity.js";
 
 // The model's decline signal is an abstention, with trivial formatting tolerated.
 test("a reply that is only the abstention token is an abstention", () => {
@@ -47,13 +49,50 @@ test("an answer without the token is unchanged", () => {
 // Guards against accidental deletion of the prompt rules these fixes depend on.
 // It does not show that Nova follows them: only repeated live runs and human
 // review of the Voltframe and Driftwood answers can show that.
-test("grounding prompt still contains the refusal, scoping, and abstention rules", () => {
-  assert.match(GROUNDING_PROMPT, /Apply it only to purchases from that company/);
+test("grounding prompt still contains the labeling, scoping, refusal, and abstention rules", () => {
+  assert.match(GROUNDING_PROMPT, /policy of the company named in its label/);
+  assert.match(GROUNDING_PROMPT, /First answer the question as it applies to that company/);
   assert.match(GROUNDING_PROMPT, /That is a complete answer/);
-  assert.match(GROUNDING_PROMPT, /do not say the passage allows or forbids them/);
-  assert.match(GROUNDING_PROMPT, /cannot be determined from the available source/);
-  assert.match(GROUNDING_PROMPT, /Do not mention other companies when the question does not name one/);
+  assert.match(GROUNDING_PROMPT, /names only the labeled company is not about any other company/);
+  assert.match(GROUNDING_PROMPT, /do not say the passage allows or forbids its purchases/);
   assert.match(GROUNDING_PROMPT, /only when the passage does not address the question at all/);
+});
+
+// Regression: on Nov 27 three of five Voltframe runs answered only "The other
+// company's policy cannot be determined." The Voltframe passage never names
+// VOLTFRAME, so the model treated the company in the question as a different
+// one. The passage label now comes from trusted tenant metadata.
+test("the passage is labeled with its own company's name", () => {
+  const voltframe = buildUserMessage("Q about VOLTFRAME", "Ordinary sales are final.", "voltframe");
+  assert.match(voltframe, /Authorized source passage \(policy of VOLTFRAME\):\nOrdinary sales are final\.$/);
+  assert.match(voltframe, /^Question:\nQ about VOLTFRAME\n/);
+  const driftwood = buildUserMessage("Q", "Return any garment.", "driftwood-daughters");
+  assert.match(driftwood, /\(policy of Driftwood & Daughters\)/);
+});
+
+// An unlabeled passage would recreate the ambiguity, so an unknown tenant fails closed.
+test("an unknown tenant cannot be labeled and fails closed", () => {
+  assert.throws(() => buildUserMessage("Q", "text", "unknown-tenant"), /Unknown tenant/);
+  assert.equal(failureCategory(new Error("Unknown tenant for passage label")), "unknown_tenant_label");
+});
+
+// Every tenant the API can authorize must have a company label.
+test("every authorized tenant has a company name", () => {
+  for (const tenant of Object.values(tenantByCallerId)) {
+    assert.ok(companyNameByTenant[tenant], tenant);
+  }
+});
+
+// Driftwood answers on Nov 27 arrived wrapped in quotation marks.
+test("one pair of quotation marks wrapping the answer is removed", () => {
+  assert.equal(interpretModelText('"Return any garment at any time."'), "Return any garment at any time.");
+  assert.equal(interpretModelText("\u201CReturn any garment.\u201D"), "Return any garment.");
+  const inner = 'The policy says "no time limit" applies.';
+  assert.equal(interpretModelText(inner), inner);
+  const oneSided = '"Return any garment.';
+  assert.equal(interpretModelText(oneSided), oneSided);
+  const twoQuotes = '"No time limit" and "free shipping"';
+  assert.equal(interpretModelText(twoQuotes), twoQuotes);
 });
 
 // The API layer must not turn mixed output into a cited answer: the error
